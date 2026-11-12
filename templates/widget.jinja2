@@ -1,0 +1,39 @@
+<div class="zen-captcha flex justify-center" data-captcha-provider="altcha" data-captcha-action="{{ captcha_action }}">
+    <altcha-widget id="zenAltcha-{{ captcha_action }}"
+                   challenge="{{ altcha_challenge_url }}"
+                   name="altcha"
+                   type="checkbox"
+                   {% if current_locale %}language="{{ current_locale[:2] }}"{% endif %}
+                   style="--altcha-max-width: 100%; --altcha-color-base: rgb(15 23 42 / 0.6); --altcha-color-base-content: #e2e8f0; --altcha-border-color: rgb(255 255 255 / 0.1); --altcha-color-primary: #10b981;"></altcha-widget>
+</div>
+<script nonce="{{ script_nonce() }}">
+(function () {
+    const action = {{ captcha_action | tojson }};
+    const nonce = {{ script_nonce() | tojson }};
+    if (!window.ZenCaptcha) return;
+
+    const el = document.getElementById('zenAltcha-' + action);
+    let payload = null;
+    el.addEventListener('statechange', (e) => {
+        payload = e.detail && e.detail.state === 'verified' ? e.detail.payload : null;
+    });
+    const ready = ZenCaptcha.loadScript({{ altcha_script_url | tojson }}, { nonce, module: true })
+        .then(() => customElements.whenDefined('altcha-widget'));
+
+    ZenCaptcha.register(action, {
+        async getToken() {
+            if (payload) return payload;
+            await ready;
+            // Not solved yet: run the proof of work now instead of making the user click first.
+            if (typeof el.verify === 'function') {
+                try { await el.verify(); } catch (err) { return null; }
+            }
+            return payload;
+        },
+        reset() {
+            payload = null;
+            if (typeof el.reset === 'function') el.reset();
+        },
+    });
+})();
+</script>
