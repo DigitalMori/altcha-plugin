@@ -27,6 +27,8 @@ class RevocationReplayGuard:
 
     def consume(self, key: str, expires_at: Optional[float]) -> bool:
         namespaced = f"{self._PREFIX}{key}"
+        if hasattr(self._store, "claim"):
+            return bool(self._store.claim(namespaced, expires_at=expires_at))  # type: ignore[attr-defined]
         if self._store.is_revoked(namespaced):  # type: ignore[attr-defined]
             return False
         self._store.revoke(namespaced, expires_at=expires_at)  # type: ignore[attr-defined]
