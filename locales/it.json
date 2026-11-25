@@ -1,0 +1,10 @@
+{
+  "ALTCHA HMAC Secret": "Segreto HMAC ALTCHA",
+  "Long random string used to sign challenges (e.g. 32+ characters). Stored encrypted. ALTCHA stays inactive until it is set.": "Stringa casuale lunga usata per firmare le challenge (es. 32+ caratteri). Salvata cifrata. ALTCHA resta inattivo finché non viene impostata.",
+  "ALTCHA Difficulty (PBKDF2 iterations)": "Difficoltà ALTCHA (iterazioni PBKDF2)",
+  "Higher values slow down bots and real visitors alike (1000 - 100000).": "Valori più alti rallentano sia i bot sia i visitatori reali (1000 - 100000).",
+  "Protect Login": "Proteggi il login",
+  "Require ALTCHA on storefront and backoffice login.": "Richiedi ALTCHA al login dello store e del backoffice.",
+  "Protect Registration": "Proteggi la registrazione",
+  "Require ALTCHA on customer registration.": "Richiedi ALTCHA alla registrazione dei clienti."
+}
