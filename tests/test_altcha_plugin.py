@@ -1,0 +1,148 @@
+"""ALTCHA plugin: configuration gate, proof-of-work verification, replay guard, routes and pages.
+
+Run from a ZenShop checkout (it needs ZenShop's conftest and database fixtures):
+install the plugin as app/plugins/altcha, copy this file into ZenShop/tests/ and run pytest.
+"""
+
+import time
+from typing import Optional
+
+from altcha import Payload, create_challenge, solve_challenge
+from starlette.testclient import TestClient
+
+from app.core.captcha import CAPTCHA_FAILED_MESSAGE, CAPTCHA_REQUIRED_MESSAGE, CAPTCHA_TOKEN_HEADER, CaptchaAction
+from app.core.security import encrypt_field, is_sensitive_key
+from app.main import app
+from app.plugins.altcha.plugin import AltchaPlugin
+from app.plugins.altcha.provider import AltchaConfig, AltchaProvider
+
+client = TestClient(app)
+
+
+class _MemoryReplayGuard:
+    def __init__(self):
+        self.seen: set = set()
+
+    def consume(self, key: str, expires_at: Optional[float]) -> bool:
+        if key in self.seen:
+            return False
+        self.seen.add(key)
+        return True
+
+
+def _altcha_payload(secret: str, expires_in: int = 600) -> str:
+    challenge = create_challenge(
+        algorithm="PBKDF2/SHA-256", cost=1000, hmac_secret=secret, expires_at=int(time.time()) + expires_in
+    )
+    return Payload(challenge, solve_challenge(challenge)).to_base64()
+
+
+def _configure(db_session, **extra):
+    from app.db.models import StoreSettingsORM
+
+    settings_orm = db_session.query(StoreSettingsORM).first()
+    merged = dict(settings_orm.extra_settings or {})
+    merged.update(extra)
+    settings_orm.extra_settings = merged
+    db_session.commit()
+
+
+def test_plugin_stays_inactive_until_configured():
+    plugin = AltchaPlugin()
+    required = {'altcha_hmac_secret': 'secret'}
+    assert plugin.get_captcha_provider({}) is None
+    for missing in required:
+        assert plugin.get_captcha_provider({k: v for k, v in required.items() if k != missing}) is None
+    provider = plugin.get_captcha_provider(required)
+    assert provider is not None and provider.protects(CaptchaAction.LOGIN) and provider.protects(CaptchaAction.REGISTER)
+
+
+def test_secret_settings_are_encrypted_at_rest():
+    assert any(is_sensitive_key(f["key"]) for f in AltchaPlugin().get_extra_settings_schema())
+
+
+def test_altcha_accepts_a_solved_challenge_once():
+    provider = AltchaProvider(AltchaConfig(hmac_secret="k", cost=1000), replay_guard=_MemoryReplayGuard())
+    payload = _altcha_payload("k")
+    assert provider.verify(payload, "login") is True
+    assert provider.verify(payload, "login") is False  # replay
+
+
+def test_altcha_rejects_foreign_expired_and_garbage_payloads():
+    provider = AltchaProvider(AltchaConfig(hmac_secret="k", cost=1000), replay_guard=_MemoryReplayGuard())
+    assert provider.verify(_altcha_payload("other-secret"), "login") is False
+    assert provider.verify(_altcha_payload("k", expires_in=-10), "login") is False
+    assert provider.verify("not-a-payload", "login") is False
+
+
+def test_altcha_issued_challenge_is_signed_and_expiring():
+    provider = AltchaProvider(AltchaConfig(hmac_secret="k", cost=1000), replay_guard=_MemoryReplayGuard())
+    data = provider.issue_challenge()
+    assert data["signature"] and data["parameters"]["expiresAt"] > time.time()
+    from altcha import Challenge
+
+    challenge = Challenge.from_dict(data)
+    payload = Payload(challenge, solve_challenge(challenge)).to_base64()
+    assert provider.verify(payload, "register") is True
+
+
+def test_altcha_replay_guard_uses_the_shared_store():
+    from app.plugins.altcha.replay import RevocationReplayGuard
+
+    guard = RevocationReplayGuard()
+    key = f"test-{time.time_ns()}"
+    assert guard.consume(key, time.time() + 60) is True
+    assert guard.consume(key, time.time() + 60) is False
+
+
+
+def test_altcha_guards_login_and_registration_routes(db_session):
+    _configure(db_session, altcha_hmac_secret=encrypt_field("route-secret"), altcha_cost=1000)
+
+    res = client.post("/api/v1/auth/login", json={"email": "admin@zenshop.com", "password": "adminpassword123"})
+    assert res.status_code == 400 and res.json()["detail"] == CAPTCHA_REQUIRED_MESSAGE
+
+    res = client.post(
+        "/api/v1/auth/storefront/login",
+        json={"email": "luigi@zenshop.com", "password": "customerpassword123"},
+        headers={CAPTCHA_TOKEN_HEADER: _altcha_payload("wrong-secret")},
+    )
+    assert res.status_code == 400 and res.json()["detail"] == CAPTCHA_FAILED_MESSAGE
+
+    res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@zenshop.com", "password": "adminpassword123"},
+        headers={CAPTCHA_TOKEN_HEADER: _altcha_payload("route-secret")},
+    )
+    assert res.status_code == 200
+
+    res = client.post(
+        "/api/v1/auth/register",
+        json={"tax_id": "RSSMRA80A01H501U", "email": "captcha@example.com", "password": "Sup3r$ecretPass!"},
+    )
+    assert res.status_code == 400 and res.json()["detail"] == CAPTCHA_REQUIRED_MESSAGE
+
+
+def test_protection_toggle_disables_the_guard(db_session):
+    _configure(db_session, altcha_hmac_secret=encrypt_field("route-secret"), altcha_protect_login=False)
+    res = client.post("/api/v1/auth/login", json={"email": "admin@zenshop.com", "password": "adminpassword123"})
+    assert res.status_code == 200
+
+
+def test_altcha_challenge_endpoint(db_session):
+    assert client.get("/api/v1/plugins/altcha/challenge").status_code == 404
+    _configure(db_session, altcha_hmac_secret=encrypt_field("route-secret"), altcha_cost=1000)
+    res = client.get("/api/v1/plugins/altcha/challenge")
+    assert res.status_code == 200 and res.headers["cache-control"] == "no-store"
+    assert res.json()["parameters"]["algorithm"] == "PBKDF2/SHA-256"
+
+
+def test_login_pages_render_widget_and_allow_its_origins(db_session):
+    _configure(db_session, altcha_hmac_secret=encrypt_field("page-secret"))
+    storefront = client.get("/login")
+    assert storefront.text.count('data-captcha-provider="altcha"') == 2  # login + register forms
+    assert "worker-src 'self' blob:" in storefront.headers["content-security-policy"]
+    assert "page-secret" not in storefront.text
+
+    backoffice = client.get("/backoffice/login")
+    assert backoffice.text.count('data-captcha-provider="altcha"') == 1
