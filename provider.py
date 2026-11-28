@@ -11,7 +11,8 @@ from app.plugins.altcha.replay import IReplayGuard, RevocationReplayGuard
 
 ALTCHA_ALGORITHM = "PBKDF2/SHA-256"
 ALTCHA_CHALLENGE_URL = "/api/v1/plugins/altcha/challenge"
-ALTCHA_SCRIPT_URL = "/static/vendor/altcha/altcha.i18n.min.js"
+# Served by the core from this plugin's static/ folder (app.routes.plugin_static).
+ALTCHA_SCRIPT_URL = "/plugins/altcha/static/altcha.i18n.min.js"
 CHALLENGE_TTL_SECONDS = 600
 MIN_COST, MAX_COST, DEFAULT_COST = 1_000, 100_000, 5_000
 # The widget is served from 'self'; its proof-of-work runs in Web Workers created from blob: URLs.

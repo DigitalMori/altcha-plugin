@@ -14,7 +14,7 @@ class AltchaPlugin(BasePlugin):
 
     id = "altcha"
     name = "ALTCHA"
-    version = "1.0.0"
+    version = "1.1.0"
     description = "Self-hosted, cookie-free proof-of-work CAPTCHA for login and registration forms."
     author = "ZenShop Team"
 

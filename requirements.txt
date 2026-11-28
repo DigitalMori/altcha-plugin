@@ -1,0 +1,4 @@
+# Python packages this plugin imports. ZenShop does not install them: run
+#   pip install -r app/plugins/altcha/requirements.txt
+# and restart the store (the Plugins page lists what is missing).
+altcha==2.3.0

@@ -146,3 +146,20 @@ def test_login_pages_render_widget_and_allow_its_origins(db_session):
 
     backoffice = client.get("/backoffice/login")
     assert backoffice.text.count('data-captcha-provider="altcha"') == 1
+
+
+def test_widget_script_is_served_from_the_plugin(db_session):
+    from app.plugins.altcha.provider import ALTCHA_SCRIPT_URL
+
+    assert ALTCHA_SCRIPT_URL == "/plugins/altcha/static/altcha.i18n.min.js"
+    res = client.get(ALTCHA_SCRIPT_URL)
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/javascript")
+    _configure(db_session, altcha_hmac_secret=encrypt_field("page-secret"))
+    assert ALTCHA_SCRIPT_URL in client.get("/login").text
+
+
+def test_requirements_declare_the_altcha_package():
+    from app.core.plugin_dependencies import PluginDependencyInspector
+
+    [dependency] = PluginDependencyInspector().status_of("altcha")
+    assert dependency["requirement"] == "altcha==2.3.0" and dependency["satisfied"]
