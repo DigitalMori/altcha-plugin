@@ -1,4 +1,4 @@
-# Python packages this plugin imports. ZenShop does not install them: run
+# Python packages this plugin imports. The ZenShop Plugins page lists them when missing and installs
+# the ones the administrator selects (pre-built wheels only). From a shell:
 #   pip install -r app/plugins/altcha/requirements.txt
-# and restart the store (the Plugins page lists what is missing).
 altcha==2.3.0
