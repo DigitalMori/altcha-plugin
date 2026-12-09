@@ -27,7 +27,7 @@ class AltchaPlugin(BasePlugin):
             {
                 "key": "altcha_hmac_secret",
                 "label": N_("ALTCHA HMAC Secret"),
-                "type": "text",
+                "type": "password",
                 "default": "",
                 "description": N_("Long random string used to sign challenges (e.g. 32+ characters). Stored encrypted. ALTCHA stays inactive until it is set."),
             },

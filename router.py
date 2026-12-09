@@ -2,7 +2,7 @@
 
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.captcha import CaptchaAction
@@ -32,6 +32,10 @@ def _active_altcha(db: Session) -> AltchaProvider:
     description="Signed, expiring proof-of-work challenge for the ALTCHA widget.",
     dependencies=[Depends(challenge_limiter)],
 )
-def get_challenge(response: Response, db: Session = Depends(get_db)) -> Dict[str, Any]:
+def get_challenge(
+    response: Response,
+    action: str = Query(..., pattern="^(" + "|".join(CaptchaAction.ALL) + ")$"),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
-    return _active_altcha(db).issue_challenge()
+    return _active_altcha(db).issue_challenge(action)

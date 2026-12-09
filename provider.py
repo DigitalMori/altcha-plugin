@@ -63,13 +63,17 @@ class AltchaProvider:
             csp_sources=ALTCHA_CSP_SOURCES,
         )
 
-    def issue_challenge(self) -> Dict[str, Any]:
-        """A signed, expiring challenge in the JSON shape the widget fetches."""
+    def issue_challenge(self, action: str) -> Dict[str, Any]:
+        """A signed, expiring challenge for one form, in the JSON shape the widget fetches.
+
+        The form is part of the signed challenge: a solution obtained for one form is not accepted by another.
+        """
         challenge = create_challenge(
             algorithm=ALTCHA_ALGORITHM,
             cost=self._config.cost,
             expires_at=int(self._clock()) + CHALLENGE_TTL_SECONDS,
             hmac_secret=self._config.hmac_secret,
+            data={"action": action},
         )
         return challenge.to_dict()
 
@@ -79,5 +83,8 @@ class AltchaProvider:
             return False
         # Signature verified above, so the challenge is ours: burn it to forbid replays.
         challenge = Payload.from_base64(token).challenge
+        bound = (challenge.parameters.data or {}).get("action")
+        if bound != action:  # issued for another form (or for none): never accepted here
+            return False
         expires_at = challenge.parameters.expires_at or self._clock() + CHALLENGE_TTL_SECONDS
         return self._replay.consume(challenge.signature, float(expires_at))

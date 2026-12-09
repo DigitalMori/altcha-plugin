@@ -1,6 +1,6 @@
 <div class="zen-captcha flex justify-center" data-captcha-provider="altcha" data-captcha-action="{{ captcha_action }}">
     <altcha-widget id="zenAltcha-{{ captcha_action }}"
-                   challenge="{{ altcha_challenge_url }}"
+                   challenge="{{ altcha_challenge_url }}?action={{ captcha_action }}"
                    name="altcha"
                    type="checkbox"
                    {% if current_locale %}language="{{ current_locale[:2] }}"{% endif %}

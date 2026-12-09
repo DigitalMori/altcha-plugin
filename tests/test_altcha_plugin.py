@@ -30,9 +30,10 @@ class _MemoryReplayGuard:
         return True
 
 
-def _altcha_payload(secret: str, expires_in: int = 600) -> str:
+def _altcha_payload(secret: str, expires_in: int = 600, action: str | None = "login") -> str:
     challenge = create_challenge(
-        algorithm="PBKDF2/SHA-256", cost=1000, hmac_secret=secret, expires_at=int(time.time()) + expires_in
+        algorithm="PBKDF2/SHA-256", cost=1000, hmac_secret=secret, expires_at=int(time.time()) + expires_in,
+        data={"action": action} if action else None,
     )
     return Payload(challenge, solve_challenge(challenge)).to_base64()
 
@@ -77,13 +78,37 @@ def test_altcha_rejects_foreign_expired_and_garbage_payloads():
 
 def test_altcha_issued_challenge_is_signed_and_expiring():
     provider = AltchaProvider(AltchaConfig(hmac_secret="k", cost=1000), replay_guard=_MemoryReplayGuard())
-    data = provider.issue_challenge()
+    data = provider.issue_challenge("register")
     assert data["signature"] and data["parameters"]["expiresAt"] > time.time()
     from altcha import Challenge
 
     challenge = Challenge.from_dict(data)
     payload = Payload(challenge, solve_challenge(challenge)).to_base64()
     assert provider.verify(payload, "register") is True
+
+
+def test_a_solution_is_only_valid_for_the_form_it_was_issued_for():
+    provider = AltchaProvider(AltchaConfig(hmac_secret="k", cost=1000), replay_guard=_MemoryReplayGuard())
+    assert provider.verify(_altcha_payload("k", action="register"), "login") is False
+    assert provider.verify(_altcha_payload("k", action=None), "login") is False      # unbound challenge
+    assert provider.verify(_altcha_payload("k", action="register"), "register") is True
+
+
+def test_challenge_endpoint_needs_a_known_form(db_session):
+    _configure(db_session, altcha_hmac_secret=encrypt_field("route-secret"), altcha_cost=1000)
+    assert client.get("/api/v1/plugins/altcha/challenge").status_code == 422
+    assert client.get("/api/v1/plugins/altcha/challenge", params={"action": "evil"}).status_code == 422
+    from altcha import Payload as _Payload  # noqa: F401
+
+    challenge = client.get("/api/v1/plugins/altcha/challenge", params={"action": "register"}).json()
+    assert challenge["parameters"]["data"] == {"action": "register"}
+
+
+def test_widget_asks_for_the_challenge_of_its_own_form(db_session):
+    _configure(db_session, altcha_hmac_secret=encrypt_field("page-secret"))
+    html = client.get("/login").text
+    assert "challenge=\"/api/v1/plugins/altcha/challenge?action=login\"" in html
+    assert "challenge=\"/api/v1/plugins/altcha/challenge?action=register\"" in html
 
 
 def test_altcha_replay_guard_uses_the_shared_store():
@@ -130,9 +155,9 @@ def test_protection_toggle_disables_the_guard(db_session):
 
 
 def test_altcha_challenge_endpoint(db_session):
-    assert client.get("/api/v1/plugins/altcha/challenge").status_code == 404
+    assert client.get("/api/v1/plugins/altcha/challenge", params={"action": "login"}).status_code == 404
     _configure(db_session, altcha_hmac_secret=encrypt_field("route-secret"), altcha_cost=1000)
-    res = client.get("/api/v1/plugins/altcha/challenge")
+    res = client.get("/api/v1/plugins/altcha/challenge", params={"action": "login"})
     assert res.status_code == 200 and res.headers["cache-control"] == "no-store"
     assert res.json()["parameters"]["algorithm"] == "PBKDF2/SHA-256"
 
@@ -163,3 +188,11 @@ def test_requirements_declare_the_altcha_package():
 
     [dependency] = PluginDependencyInspector().status_of("altcha")
     assert dependency["requirement"] == "altcha==2.3.0" and dependency["satisfied"]
+
+
+def test_secret_setting_is_a_password_field_the_core_encrypts():
+    from app.core.security import is_sensitive_key
+    from app.plugins.altcha.plugin import AltchaPlugin
+
+    field = next(item for item in AltchaPlugin().get_extra_settings_schema() if item["key"] == "altcha_hmac_secret")
+    assert field["type"] == "password" and is_sensitive_key("altcha_hmac_secret")
